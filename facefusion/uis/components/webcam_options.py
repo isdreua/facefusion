@@ -450,8 +450,13 @@ def listen() -> None:
 		WEBCAM_FACE_ENHANCER_WORKER_COUNT_SLIDER.change(update_face_enhancer_worker_count, inputs = WEBCAM_FACE_ENHANCER_WORKER_COUNT_SLIDER)
 	if WEBCAM_CONTENT_ANALYSIS_INTERVAL_SLIDER:
 		WEBCAM_CONTENT_ANALYSIS_INTERVAL_SLIDER.change(update_content_analysis_interval, inputs = WEBCAM_CONTENT_ANALYSIS_INTERVAL_SLIDER)
+	# input, not change, for the same reason as the hidden checkbox below: W in the window rewrites the
+	# list, the timer shows it here, and a change listener would write that shown value back over a
+	# second W press. remote_update_bypassed_processors writes the state itself, so it needs no listener
 	if WEBCAM_BYPASSED_PROCESSORS_CHECKBOX_GROUP:
-		WEBCAM_BYPASSED_PROCESSORS_CHECKBOX_GROUP.change(update_bypassed_processors, inputs = WEBCAM_BYPASSED_PROCESSORS_CHECKBOX_GROUP)
+		WEBCAM_BYPASSED_PROCESSORS_CHECKBOX_GROUP.input(update_bypassed_processors, inputs = WEBCAM_BYPASSED_PROCESSORS_CHECKBOX_GROUP)
+		if WEBCAM_WINDOW_HIDDEN_TIMER:
+			WEBCAM_WINDOW_HIDDEN_TIMER.tick(sync_bypassed_processors_checkbox_group, inputs = WEBCAM_BYPASSED_PROCESSORS_CHECKBOX_GROUP, outputs = WEBCAM_BYPASSED_PROCESSORS_CHECKBOX_GROUP)
 		processors_checkbox_group = get_ui_component('processors_checkbox_group')
 		if processors_checkbox_group:
 			processors_checkbox_group.change(remote_update_bypassed_processors, inputs = processors_checkbox_group, outputs = WEBCAM_BYPASSED_PROCESSORS_CHECKBOX_GROUP)
@@ -784,6 +789,18 @@ def resolve_bypassed_processors(bypassed_processors : Optional[List[str]], proce
 # the inference pools: the model stays on the device and the next frame simply skips it
 def update_bypassed_processors(bypassed_processors : List[str]) -> None:
 	state_manager.set_item('webcam_bypassed_processors', resolve_bypassed_processors(bypassed_processors, state_manager.get_item('processors')))
+
+
+# W in the output window writes the list without the page knowing, so the page asks on the window
+# timer, like the hidden checkbox. Compared as sets: W appends, so the order can differ from the boxes
+def sync_bypassed_processors_checkbox_group(bypassed_processors : List[str]) -> gradio.CheckboxGroup:
+	state_bypassed_processors = state_manager.get_item('webcam_bypassed_processors') or []
+
+	if set(state_bypassed_processors) == set(bypassed_processors or []):
+		if hasattr(gradio, 'skip'):
+			return gradio.skip()
+		return gradio.CheckboxGroup()
+	return gradio.CheckboxGroup(value = state_bypassed_processors)
 
 
 # The processor selection is what can be bypassed, so the choices follow it, and a processor that

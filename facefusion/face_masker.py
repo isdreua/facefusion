@@ -203,6 +203,13 @@ def create_box_mask(crop_size : Size, face_mask_blur : float, face_mask_padding 
 
 
 def create_occlusion_mask(crop_vision_frame : VisionFrame) -> Mask:
+	occlusion_mask = predict_occlusion_mask(crop_vision_frame)
+	return refine_occlusion_mask(occlusion_mask)
+
+
+# The occluder models' raw prediction, before the softening create_occlusion_mask applies, for callers
+# that shape the mask themselves
+def predict_occlusion_mask(crop_vision_frame : VisionFrame) -> Mask:
 	temp_masks = []
 
 	if state_manager.get_item('face_occluder_model') == 'many':
@@ -221,6 +228,10 @@ def create_occlusion_mask(crop_vision_frame : VisionFrame) -> Mask:
 		temp_masks.append(temp_mask)
 
 	occlusion_mask = numpy.minimum.reduce(temp_masks)
+	return occlusion_mask
+
+
+def refine_occlusion_mask(occlusion_mask : Mask) -> Mask:
 	occlusion_mask = (cv2.GaussianBlur(occlusion_mask.clip(0, 1), (0, 0), 5).clip(0.5, 1) - 0.5) * 2
 	return occlusion_mask
 

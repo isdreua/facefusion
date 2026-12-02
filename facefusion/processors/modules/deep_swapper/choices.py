@@ -1,8 +1,8 @@
-from typing import List, Sequence
+from typing import List, Sequence, get_args
 
 from facefusion.common_helper import create_int_range
 from facefusion.filesystem import get_file_name, resolve_file_paths, resolve_relative_path
-from facefusion.processors.modules.deep_swapper.types import DeepSwapperModel
+from facefusion.processors.modules.deep_swapper.types import DeepSwapperColorTransfer, DeepSwapperMaskType, DeepSwapperModel
 
 deep_swapper_models : List[DeepSwapperModel] =\
 [
@@ -174,3 +174,7 @@ if custom_model_file_paths:
 		deep_swapper_models.append(model_id)
 
 deep_swapper_morph_range : Sequence[int] = create_int_range(0, 100, 1)
+deep_swapper_mask_types : List[DeepSwapperMaskType] = list(get_args(DeepSwapperMaskType))
+deep_swapper_mask_erode_range : Sequence[int] = create_int_range(-400, 400, 1)
+deep_swapper_mask_blur_range : Sequence[int] = create_int_range(0, 400, 1)
+deep_swapper_color_transfers : List[DeepSwapperColorTransfer] = list(get_args(DeepSwapperColorTransfer))

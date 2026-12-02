@@ -98,6 +98,8 @@ def listen() -> None:
 		'background_remover_despill_color_green_number',
 		'background_remover_despill_color_blue_number',
 		'background_remover_despill_color_alpha_number',
+		'deep_swapper_mask_types_checkbox_group',
+		'deep_swapper_color_transfer_dropdown',
 		'face_debugger_items_checkbox_group',
 		'frame_colorizer_size_dropdown',
 		'face_mask_types_checkbox_group',
@@ -111,6 +113,8 @@ def listen() -> None:
 	[
 		'age_modifier_direction_slider',
 		'deep_swapper_morph_slider',
+		'deep_swapper_mask_erode_slider',
+		'deep_swapper_mask_blur_slider',
 		'expression_restorer_factor_slider',
 		'face_editor_eyebrow_direction_slider',
 		'face_editor_eye_gaze_horizontal_slider',

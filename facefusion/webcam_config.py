@@ -141,7 +141,7 @@ WEBCAM_STATE_KEYS =\
 	'face_selector_mode', 'face_selector_order', 'face_selector_age_start', 'face_selector_age_end', 'face_selector_gender', 'face_selector_race',
 	'face_mask_types', 'face_mask_areas', 'face_mask_regions', 'face_mask_blur', 'face_mask_padding',
 	'age_modifier_model', 'age_modifier_direction', 'background_remover_model', 'background_remover_fill_color', 'background_remover_despill_color',
-	'deep_swapper_model', 'deep_swapper_morph', 'expression_restorer_model', 'expression_restorer_factor', 'expression_restorer_areas',
+	'deep_swapper_model', 'deep_swapper_morph', 'deep_swapper_mask_types', 'deep_swapper_mask_erode', 'deep_swapper_mask_blur', 'deep_swapper_color_transfer', 'expression_restorer_model', 'expression_restorer_factor', 'expression_restorer_areas',
 	'face_debugger_items', 'face_editor_model', 'face_editor_eyebrow_direction', 'face_editor_eye_gaze_horizontal', 'face_editor_eye_gaze_vertical',
 	'face_editor_eye_open_ratio', 'face_editor_head_pitch', 'face_editor_head_roll', 'face_editor_head_yaw', 'face_editor_lip_open_ratio',
 	'face_editor_mouth_grim', 'face_editor_mouth_position_horizontal', 'face_editor_mouth_position_vertical', 'face_editor_mouth_pout',

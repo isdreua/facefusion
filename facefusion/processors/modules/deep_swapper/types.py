@@ -1,4 +1,4 @@
-from typing import Any, List, TypeAlias, TypedDict
+from typing import Any, List, Literal, TypeAlias, TypedDict
 
 from numpy.typing import NDArray
 
@@ -16,3 +16,7 @@ DeepSwapperInputs = TypedDict('DeepSwapperInputs',
 DeepSwapperModel : TypeAlias = str
 
 DeepSwapperMorph : TypeAlias = NDArray[Any]
+
+DeepSwapperMaskType = Literal['learned-prd', 'learned-dst', 'xseg-prd', 'xseg-dst']
+
+DeepSwapperColorTransfer = Literal['none', 'adaptive', 'rct', 'lct', 'mkl']

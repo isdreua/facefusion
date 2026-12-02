@@ -316,6 +316,67 @@ def equalize_frame_color(source_vision_frame : VisionFrame, target_vision_frame 
 	return target_vision_frame
 
 
+# Reinhard color transfer: each Lab channel of the target frame gets the mean and spread the source
+# frame has, both measured inside the mask
+def match_frame_color_rct(source_vision_frame : VisionFrame, target_vision_frame : VisionFrame, vision_mask : Mask) -> VisionFrame:
+	source_lab_frame = cv2.cvtColor(source_vision_frame.astype(numpy.float32) / 255.0, cv2.COLOR_BGR2LAB)
+	target_lab_frame = cv2.cvtColor(target_vision_frame.astype(numpy.float32) / 255.0, cv2.COLOR_BGR2LAB)
+	source_lab_pixels = collect_mask_pixels(source_lab_frame, vision_mask)
+	target_lab_pixels = collect_mask_pixels(target_lab_frame, vision_mask)
+	color_scale = source_lab_pixels.std(axis = 0) / numpy.maximum(target_lab_pixels.std(axis = 0), 1e-6)
+	target_lab_frame = (target_lab_frame - target_lab_pixels.mean(axis = 0)) * color_scale + source_lab_pixels.mean(axis = 0)
+	target_lab_frame[:, :, 0] = target_lab_frame[:, :, 0].clip(0, 100)
+	target_vision_frame = cv2.cvtColor(target_lab_frame.astype(numpy.float32), cv2.COLOR_LAB2BGR)
+	return (target_vision_frame * 255.0).clip(0, 255).astype(numpy.uint8)
+
+
+# Linear color transfer: one 3x3 transform that gives the target frame the color mean and covariance
+# the source frame has, both measured inside the mask
+def match_frame_color_lct(source_vision_frame : VisionFrame, target_vision_frame : VisionFrame, vision_mask : Mask) -> VisionFrame:
+	source_color_frame = source_vision_frame.astype(numpy.float32) / 255.0
+	target_color_frame = target_vision_frame.astype(numpy.float32) / 255.0
+	source_color_pixels = collect_mask_pixels(source_color_frame, vision_mask)
+	target_color_pixels = collect_mask_pixels(target_color_frame, vision_mask)
+	source_color_root = calculate_matrix_root(calculate_color_covariance(source_color_pixels))
+	target_color_root = calculate_matrix_root(calculate_color_covariance(target_color_pixels))
+	color_transform = source_color_root @ numpy.linalg.inv(target_color_root)
+	target_color_frame = (target_color_frame - target_color_pixels.mean(axis = 0)) @ color_transform.T + source_color_pixels.mean(axis = 0)
+	return (target_color_frame * 255.0).clip(0, 255).astype(numpy.uint8)
+
+
+# Monge-Kantorovitch linear transfer: matches mean and covariance like lct, with the transform that
+# moves the colors the least
+def match_frame_color_mkl(source_vision_frame : VisionFrame, target_vision_frame : VisionFrame, vision_mask : Mask) -> VisionFrame:
+	source_color_frame = source_vision_frame.astype(numpy.float32) / 255.0
+	target_color_frame = target_vision_frame.astype(numpy.float32) / 255.0
+	source_color_pixels = collect_mask_pixels(source_color_frame, vision_mask)
+	target_color_pixels = collect_mask_pixels(target_color_frame, vision_mask)
+	target_color_root = calculate_matrix_root(calculate_color_covariance(target_color_pixels))
+	target_color_root_inverse = numpy.linalg.inv(target_color_root)
+	color_transform = target_color_root_inverse @ calculate_matrix_root(target_color_root @ calculate_color_covariance(source_color_pixels) @ target_color_root) @ target_color_root_inverse
+	target_color_frame = (target_color_frame - target_color_pixels.mean(axis = 0)) @ color_transform + source_color_pixels.mean(axis = 0)
+	return (target_color_frame * 255.0).clip(0, 255).astype(numpy.uint8)
+
+
+# The pixels a color statistic is measured over: the ones the mask keeps, or the whole frame when the
+# mask keeps too few to measure
+def collect_mask_pixels(vision_frame : VisionFrame, vision_mask : Mask) -> VisionFrame:
+	mask_pixels = vision_frame[vision_mask >= 0.5]
+
+	if len(mask_pixels) < 64:
+		return vision_frame.reshape(-1, vision_frame.shape[2])
+	return mask_pixels
+
+
+def calculate_color_covariance(color_pixels : VisionFrame) -> VisionFrame:
+	return numpy.cov(color_pixels, rowvar = False, bias = True) + numpy.eye(color_pixels.shape[1]) * 1e-5
+
+
+def calculate_matrix_root(symmetric_matrix : VisionFrame) -> VisionFrame:
+	eigen_values, eigen_vectors = numpy.linalg.eigh(symmetric_matrix)
+	return eigen_vectors @ numpy.diag(numpy.sqrt(numpy.maximum(eigen_values, 1e-10))) @ eigen_vectors.T
+
+
 def calculate_histogram_difference(source_vision_frame : VisionFrame, target_vision_frame : VisionFrame) -> float:
 	histogram_source = cv2.calcHist([cv2.cvtColor(source_vision_frame, cv2.COLOR_BGR2HSV)], [ 0, 1 ], None, [ 50, 60 ], [ 0, 180, 0, 256 ])
 	histogram_target = cv2.calcHist([cv2.cvtColor(target_vision_frame, cv2.COLOR_BGR2HSV)], [ 0, 1 ], None, [ 50, 60 ], [ 0, 180, 0, 256 ])

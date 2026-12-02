@@ -14,16 +14,16 @@ from facefusion.common_helper import create_int_metavar, get_middle
 from facefusion.download import conditional_download_hashes, conditional_download_sources, resolve_download_url_by_provider
 from facefusion.face_creator import scale_face
 from facefusion.face_helper import paste_back, warp_face_by_face_landmark_5
-from facefusion.face_masker import create_area_mask, create_box_mask, create_occlusion_mask, create_region_mask
+from facefusion.face_masker import create_area_mask, create_box_mask, create_region_mask, predict_occlusion_mask, refine_occlusion_mask
 from facefusion.face_selector import select_faces
 from facefusion.filesystem import get_file_name, in_directory, is_image, is_video, resolve_file_paths, resolve_relative_path, same_file_extension
 from facefusion.processors.modules.deep_swapper import choices as deep_swapper_choices
-from facefusion.processors.modules.deep_swapper.types import DeepSwapperInputs, DeepSwapperMorph
+from facefusion.processors.modules.deep_swapper.types import DeepSwapperInputs, DeepSwapperMaskType, DeepSwapperMorph
 from facefusion.processors.types import ProcessorOutputs
 from facefusion.program_helper import find_argument_group
 from facefusion.thread_helper import thread_semaphore
 from facefusion.types import ApplyStateItem, Args, DownloadScope, Face, InferencePool, Mask, ModelOptions, ModelSet, ProcessMode, VisionFrame
-from facefusion.vision import conditional_match_frame_color, read_static_image, read_static_video_frame
+from facefusion.vision import conditional_match_frame_color, match_frame_color_lct, match_frame_color_mkl, match_frame_color_rct, read_static_image, read_static_video_frame
 
 
 @lru_cache()
@@ -279,12 +279,20 @@ def register_args(program : ArgumentParser) -> None:
 	if group_processors:
 		group_processors.add_argument('--deep-swapper-model', help = translator.get('help.model', __package__), default = config.get_str_value('processors', 'deep_swapper_model', 'iperov/elon_musk_224'), choices = deep_swapper_choices.deep_swapper_models)
 		group_processors.add_argument('--deep-swapper-morph', help = translator.get('help.morph', __package__), type = int, default = config.get_int_value('processors', 'deep_swapper_morph', '100'), choices = deep_swapper_choices.deep_swapper_morph_range, metavar = create_int_metavar(deep_swapper_choices.deep_swapper_morph_range))
-		facefusion.jobs.job_store.register_step_keys([ 'deep_swapper_model', 'deep_swapper_morph' ])
+		group_processors.add_argument('--deep-swapper-mask-types', help = translator.get('help.mask_types', __package__).format(choices = ', '.join(deep_swapper_choices.deep_swapper_mask_types)), default = config.get_str_list('processors', 'deep_swapper_mask_types', 'learned-prd learned-dst'), choices = deep_swapper_choices.deep_swapper_mask_types, nargs = '+', metavar = 'DEEP_SWAPPER_MASK_TYPES')
+		group_processors.add_argument('--deep-swapper-mask-erode', help = translator.get('help.mask_erode', __package__), type = int, default = config.get_int_value('processors', 'deep_swapper_mask_erode', '5'), choices = deep_swapper_choices.deep_swapper_mask_erode_range, metavar = create_int_metavar(deep_swapper_choices.deep_swapper_mask_erode_range))
+		group_processors.add_argument('--deep-swapper-mask-blur', help = translator.get('help.mask_blur', __package__), type = int, default = config.get_int_value('processors', 'deep_swapper_mask_blur', '25'), choices = deep_swapper_choices.deep_swapper_mask_blur_range, metavar = create_int_metavar(deep_swapper_choices.deep_swapper_mask_blur_range))
+		group_processors.add_argument('--deep-swapper-color-transfer', help = translator.get('help.color_transfer', __package__), default = config.get_str_value('processors', 'deep_swapper_color_transfer', 'adaptive'), choices = deep_swapper_choices.deep_swapper_color_transfers)
+		facefusion.jobs.job_store.register_step_keys([ 'deep_swapper_model', 'deep_swapper_morph', 'deep_swapper_mask_types', 'deep_swapper_mask_erode', 'deep_swapper_mask_blur', 'deep_swapper_color_transfer' ])
 
 
 def apply_args(args : Args, apply_state_item : ApplyStateItem) -> None:
 	apply_state_item('deep_swapper_model', args.get('deep_swapper_model'))
 	apply_state_item('deep_swapper_morph', args.get('deep_swapper_morph'))
+	apply_state_item('deep_swapper_mask_types', args.get('deep_swapper_mask_types'))
+	apply_state_item('deep_swapper_mask_erode', args.get('deep_swapper_mask_erode'))
+	apply_state_item('deep_swapper_mask_blur', args.get('deep_swapper_mask_blur'))
+	apply_state_item('deep_swapper_color_transfer', args.get('deep_swapper_color_transfer'))
 
 
 def get_common_modules() -> List[ModuleType]:
@@ -333,6 +341,7 @@ def post_process() -> None:
 def swap_face(target_face : Face, temp_vision_frame : VisionFrame) -> VisionFrame:
 	model_template = get_model_options().get('template')
 	model_size = get_model_size()
+	deep_swapper_mask_types = get_deep_swapper_mask_types()
 	crop_vision_frame, affine_matrix = warp_face_by_face_landmark_5(temp_vision_frame, target_face.landmark_set.get('5/68'), model_template, model_size)
 	crop_vision_frame_raw = crop_vision_frame.copy()
 	box_mask = create_box_mask(crop_vision_frame.shape[:2][::-1], state_manager.get_item('face_mask_blur'), state_manager.get_item('face_mask_padding'))
@@ -340,17 +349,32 @@ def swap_face(target_face : Face, temp_vision_frame : VisionFrame) -> VisionFram
 	[
 		box_mask
 	]
+	swap_masks = []
 
-	if 'occlusion' in state_manager.get_item('face_mask_types'):
-		occlusion_mask = create_occlusion_mask(crop_vision_frame)
-		crop_masks.append(occlusion_mask)
+	# xseg-dst and the occlusion mask are the same prediction on the same crop, so it runs once for both
+	if 'xseg-dst' in deep_swapper_mask_types or 'occlusion' in state_manager.get_item('face_mask_types'):
+		target_occlusion_mask = predict_occlusion_mask(crop_vision_frame)
+
+		if 'xseg-dst' in deep_swapper_mask_types:
+			swap_masks.append(target_occlusion_mask)
+		if 'occlusion' in state_manager.get_item('face_mask_types'):
+			crop_masks.append(refine_occlusion_mask(target_occlusion_mask))
 
 	crop_vision_frame = prepare_crop_frame(crop_vision_frame)
 	deep_swapper_morph = numpy.array([ numpy.interp(state_manager.get_item('deep_swapper_morph'), [ 0, 100 ], [ 0, 1 ]) ]).astype(numpy.float32)
 	crop_vision_frame, crop_source_mask, crop_target_mask = forward(crop_vision_frame, deep_swapper_morph)
 	crop_vision_frame = normalize_crop_frame(crop_vision_frame)
-	crop_vision_frame = conditional_match_frame_color(crop_vision_frame_raw, crop_vision_frame)
-	crop_masks.append(prepare_crop_mask(crop_source_mask, crop_target_mask))
+
+	if 'learned-prd' in deep_swapper_mask_types:
+		swap_masks.append(prepare_learned_mask(crop_source_mask))
+	if 'learned-dst' in deep_swapper_mask_types:
+		swap_masks.append(prepare_learned_mask(crop_target_mask))
+	if 'xseg-prd' in deep_swapper_mask_types:
+		swap_masks.append(predict_occlusion_mask(crop_vision_frame))
+
+	swap_mask = numpy.minimum.reduce(swap_masks).clip(0, 1)
+	crop_vision_frame = transfer_crop_color(crop_vision_frame_raw, crop_vision_frame, swap_mask)
+	crop_masks.append(erode_blur_swap_mask(swap_mask))
 
 	if 'area' in state_manager.get_item('face_mask_types'):
 		face_landmark_68 = cv2.transform(target_face.landmark_set.get('68').reshape(1, -1, 2), affine_matrix).reshape(-1, 2)
@@ -405,15 +429,49 @@ def normalize_crop_frame(crop_vision_frame : VisionFrame) -> VisionFrame:
 	return crop_vision_frame
 
 
-def prepare_crop_mask(crop_source_mask : Mask, crop_target_mask : Mask) -> Mask:
+# An empty selection would leave no mask to shape the swap, so it means the default pair instead
+def get_deep_swapper_mask_types() -> List[DeepSwapperMaskType]:
+	return state_manager.get_item('deep_swapper_mask_types') or [ 'learned-prd', 'learned-dst' ]
+
+
+def prepare_learned_mask(crop_mask : Mask) -> Mask:
 	model_size = get_model_size()
-	blur_size = 6.25
-	kernel_size = 3
-	crop_mask = numpy.minimum.reduce([ crop_source_mask, crop_target_mask ])
 	crop_mask = crop_mask.reshape(model_size).clip(0, 1)
-	crop_mask = cv2.erode(crop_mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (kernel_size, kernel_size)), iterations = 2)
-	crop_mask = cv2.GaussianBlur(crop_mask, (0, 0), blur_size)
 	return crop_mask
+
+
+# Erode and blur in DeepFaceLive's units: every 2 of erode is one pass of a 3x3 ellipse at the model
+# resolution, and blur is 4 times the gaussian sigma. Erode 5 and blur 25 are the values this mask
+# had fixed before they became settings
+def erode_blur_swap_mask(crop_mask : Mask) -> Mask:
+	deep_swapper_mask_erode = state_manager.get_item('deep_swapper_mask_erode')
+	deep_swapper_mask_blur = state_manager.get_item('deep_swapper_mask_blur')
+	erode_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+	erode_iterations = max(1, abs(int(deep_swapper_mask_erode)) // 2)
+
+	if deep_swapper_mask_erode > 0:
+		crop_mask = cv2.erode(crop_mask, erode_kernel, iterations = erode_iterations)
+	if deep_swapper_mask_erode < 0:
+		crop_mask = cv2.dilate(crop_mask, erode_kernel, iterations = erode_iterations)
+	if deep_swapper_mask_blur > 0:
+		crop_mask = cv2.GaussianBlur(crop_mask, (0, 0), deep_swapper_mask_blur * 0.25)
+	return crop_mask
+
+
+# adaptive is the color match this processor always used, over the whole crop; the others measure
+# their statistics inside the swap mask, so background in the crop does not pull the face color
+def transfer_crop_color(crop_vision_frame_raw : VisionFrame, crop_vision_frame : VisionFrame, crop_mask : Mask) -> VisionFrame:
+	deep_swapper_color_transfer = state_manager.get_item('deep_swapper_color_transfer')
+
+	if deep_swapper_color_transfer == 'adaptive':
+		return conditional_match_frame_color(crop_vision_frame_raw, crop_vision_frame)
+	if deep_swapper_color_transfer == 'rct':
+		return match_frame_color_rct(crop_vision_frame_raw, crop_vision_frame, crop_mask)
+	if deep_swapper_color_transfer == 'lct':
+		return match_frame_color_lct(crop_vision_frame_raw, crop_vision_frame, crop_mask)
+	if deep_swapper_color_transfer == 'mkl':
+		return match_frame_color_mkl(crop_vision_frame_raw, crop_vision_frame, crop_mask)
+	return crop_vision_frame
 
 
 def process_frame(inputs : DeepSwapperInputs) -> ProcessorOutputs:

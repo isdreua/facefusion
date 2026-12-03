@@ -32,7 +32,8 @@ def test_local_camera_configuration_and_cache(monkeypatch):
 
 	first = camera_manager.get_local_camera_capture(0, 640, 480, 30)
 	assert camera_manager.get_local_camera_capture(0, 640, 480, 30) is first
-	assert [ value for _, value in first.properties ] == [ 640, 480, 30, 1 ]
+	mjpg_code = camera_manager.cv2.VideoWriter_fourcc(*'MJPG')
+	assert [ value for _, value in first.properties ] == [ mjpg_code, 640, 480, 30, mjpg_code, 1 ]
 
 	second = camera_manager.get_local_camera_capture(0, 1280, 720, 30)
 	assert first.released is True

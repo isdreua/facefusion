@@ -663,8 +663,8 @@ def run_window(shared_name : str, width : int, height : int, fps : float, title 
 					# One key, so a toggle: the parent owns the state and flips it
 					elif event.key == pygame.K_b:
 						intent_queue.put(('output_blackout', None, time.monotonic()))
-					# The same: W flips which of the two swappers is bypassed, resolved in the parent
-					elif event.key == pygame.K_w:
+					# The same: X flips which of the two swappers is bypassed, resolved in the parent
+					elif event.key == pygame.K_x:
 						intent_queue.put(('swapper_toggle', None, time.monotonic()))
 					elif event.key == pygame.K_LEFT:
 						intent_queue.put(('face_step', -1, time.monotonic()))

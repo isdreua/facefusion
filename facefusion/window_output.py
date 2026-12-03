@@ -1069,17 +1069,17 @@ def toggle_output_blackout() -> None:
 	state_manager.set_item('webcam_output_blackout', not state_manager.get_item('webcam_output_blackout'))
 
 
-# W switches between the face swapper and the deep swapper through the bypass list, so both models
+# X switches between the face swapper and the deep swapper through the bypass list, so both models
 # stay loaded and the switch lands on the next frame. A bypassed face swapper is brought back and
 # the deep swapper bypassed; otherwise (neither bypassed counts too) the face swapper is bypassed and
 # the deep swapper brought back. Needs both in the chain: with one missing there is nothing to switch
-# to, and W would quietly turn into an on/off key for the other. Other bypassed processors are kept
+# to, and X would quietly turn into an on/off key for the other. Other bypassed processors are kept
 def toggle_swapper_bypass() -> None:
 	processors = state_manager.get_item('processors') or []
 	bypassed_processors = state_manager.get_item('webcam_bypassed_processors') or []
 
 	if 'face_swapper' not in processors or 'deep_swapper' not in processors:
-		logger.debug('W needs both face_swapper and deep_swapper among the processors', __name__)
+		logger.debug('X needs both face_swapper and deep_swapper among the processors', __name__)
 		return
 	bypassed_swapper = 'deep_swapper' if 'face_swapper' in bypassed_processors else 'face_swapper'
 	bypassed_processors = [ processor for processor in bypassed_processors if processor not in [ 'face_swapper', 'deep_swapper' ] ]
